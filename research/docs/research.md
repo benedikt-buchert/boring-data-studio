@@ -695,6 +695,17 @@ D-13 asks for a pluggable authentication layer. The prototype verified `PATH_KEY
 | A-8 | Shared API key in `ScriptProperties`, auth type `NONE` | The deployer stores the API URL and key in `ScriptProperties` once per connector deployment; the connector sends the key as a header (LS-59 pattern) | None (shared key) | Static key per deployment, readable by script editors (LS-57) | Report owners and viewers enter nothing; no cloud credential in Apps Script; works on any cloud | One connector deployment per API (conflicts with O-02 for open source); rotation needs a script-property change by an editor | Doc |
 | A-9 | Personal API token issued by the API (Matomo pattern, LS-63) | The user signs in to a token page of the API with the organisation's identity provider (OIDC, on the API side) and gets a personal, revocable token. The connector uses `PATH_KEY` or `USER_TOKEN`: API URL and personal token in `UserProperties` | The user who owns the token | Per-user tokens, stored as hashes in the API; revocation per user | One gallery connector serves every organisation; the identity provider is configured on the API, not in the script (avoids LS-62); a token works only at the API that issued it (no replay as in O-13) | The API needs a token page, a token store and an OIDC login; every viewer needs a token with viewer's credentials; a token is a long-lived secret that a user can paste into a wrong URL | Doc (pattern) |
 
+**Combining methods.** Data Studio allows one auth type per connector (LS-53); it only decides which credential form the user sees. The connector can still send every credential it has on each call: the prototype sends the `PATH_KEY` key and the A-3 identity token together (E-44). The API then applies the policy.
+
+| ID | Policy | Rule at the API | Use | Risk |
+|---|---|---|---|---|
+| P-1 | Any of | One valid method is enough (token or key) | Migration, mixed user groups | Security equals the weakest method |
+| P-2 | All of | Valid token and valid key | Key selects the API instance or tenant, token identifies the person; a leaked key alone gives no access | Two credentials to manage |
+| P-3 | Per principal | Workspace users must present a token; named keys only for machine clients (CI, fixture replay, other tools) | Production with automation | Keys need names, a revocation list and hashed storage |
+| P-4 | Separate deployments | One code base, two connector deployments (for example "Google sign-in" and "API key"), chosen at build time | Open-source users with and without Google | Two connector listings to maintain |
+
+The prototype implements P-1 by default and token-only through `REQUIRE_ID_TOKEN` (E-44). Every request should resolve to one principal (email or key name) that goes to the BSL `auth_hook` and the audit log. Recommended: P-2 or token-only for Workspace deployments plus P-3 for machine clients; P-4 for the open-source release; P-1 in production only with named, revocable keys.
+
 **Recommendation.**
 
 1. Use A-3 as the primary method for Google Workspace deployments, together with viewer's credentials when per-user identity or row-level security is needed. Pass the verified email to the BSL `auth_hook` (BSL-06).
