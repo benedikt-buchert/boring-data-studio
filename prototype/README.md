@@ -137,3 +137,18 @@ Not done: PATH_KEY auth flow (O-02) and the native PostgreSQL connector SQL capt
 ### Adopted (2026-11-14)
 The main connector (`connector/Code.gs`, deployment AKfycbwVDI6M0Uddi3U99-RIH8yKVHSQrTuRs3iNxbjJih9y) now uses PATH_KEY with R-15 (`isAuthValid` checks stored credentials only; outages become `newUserError` messages). The report re-asked once for path + key; page 3 then verified 47/47 against independent truth (`verification/page3_pathkey.json`). The variant project `BSL Prototype PathKey` is obsolete.
 Why: URL and key are no longer in every data source; a URL change is one re-entry per user instead of one edit per data source; the API is no longer open to anyone with the URL; one published connector serves any API (O-02).
+
+## Google identity token (A-3, T-1/T-3) — verified 2026-11-14
+
+The connector now sends `ScriptApp.getIdentityToken()` on every call (next to the PATH_KEY key). The API verifies signature, issuer, expiry, audience and hosted domain (`verify_id_token` in `api/app.py`).
+
+Switch files in `prototype/api/` (all git-ignored): `ID_TOKEN_AUDIENCE` (the script's OAuth client ID; without it only signature/issuer/expiry are checked), `ALLOWED_DOMAIN` (Workspace domain, checked against `hd`), `REQUIRE_ID_TOKEN` (token mandatory, key alone rejected). `auth_log.jsonl` records claims and verify time per request (contains emails; never commit).
+
+| Check | Result |
+|---|---|
+| Token claims | Google issuer, audience = script project's OAuth client ID, verified email + `hd`, 3600 s lifetime |
+| Wrong audience | 401 on every call, charts fail |
+| Token-only mode, correct audience + domain | page 3: 47/47 against independent truth |
+| Cost | token 5–14 ms (Apps Script); verify 30–40 ms warm, ≤0.9 s on certificate fetch |
+| Bug found | `setCredentials` validated with the key only → rejected in token-only mode; fixed (R-17) |
+| Not tested | viewer's credentials (needs a second Google account) |
