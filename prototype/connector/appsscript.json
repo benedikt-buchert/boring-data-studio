@@ -7,7 +7,8 @@
     "logoUrl": "https://www.gstatic.com/images/branding/product/1x/data_studio_48dp.png",
     "addonUrl": "https://example.com",
     "supportUrl": "https://example.com",
-    "description": "PROTOTYPE: Boring Semantic Layer metrics with descriptions and locked formulas."
+    "description": "PROTOTYPE: Boring Semantic Layer metrics with descriptions and locked formulas.",
+    "forceViewersCredentials": true
   },
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
