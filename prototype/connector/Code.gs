@@ -12,7 +12,7 @@ function getAuthType() {
 // Validate once, when the user enters the credentials.
 function setCredentials(request) {
   var path = (request.pathKey.path || '').replace(/\/+$/, ''), key = request.pathKey.key;
-  var res = UrlFetchApp.fetch(path + '/schema', {headers: {'X-API-Key': key}, muteHttpExceptions: true});
+  var res = UrlFetchApp.fetch(path + '/schema', {headers: {'X-API-Key': key, 'Authorization': 'Bearer ' + ScriptApp.getIdentityToken()}, muteHttpExceptions: true});
   if (res.getResponseCode() !== 200) return {errorCode: 'INVALID_CREDENTIALS'};
   props.setProperty('bsl.path', path); props.setProperty('bsl.key', key);
   return {errorCode: 'NONE'};
@@ -33,12 +33,17 @@ function getConfig() {
 }
 
 function fetchJson(url, body) {
-  var opts = {muteHttpExceptions: true, contentType: 'application/json', headers: {'X-API-Key': props.getProperty('bsl.key')}};
+  // A-3 / T-1: Google-signed identity token of the effective user, next to the PATH_KEY key.
+  var t0 = Date.now(), idToken = ScriptApp.getIdentityToken();
+  console.log('identity token ms=' + (Date.now() - t0) + ' present=' + !!idToken);
+  var headers = {'X-API-Key': props.getProperty('bsl.key')};
+  if (idToken) headers['Authorization'] = 'Bearer ' + idToken;
+  var opts = {muteHttpExceptions: true, contentType: 'application/json', headers: headers};
   if (body) { opts.method = 'post'; opts.payload = JSON.stringify(body); }
   var res;
   try { res = UrlFetchApp.fetch(url, opts); }
   catch (e) { cc.newUserError().setText('BSL API unreachable at ' + url.split('/').slice(0, 3).join('/') + ' — check the API or update the connector credentials.').throwException(); }
-  if (res.getResponseCode() === 401) cc.newUserError().setText('BSL API rejected the key — update the connector credentials.').throwException();
+  if (res.getResponseCode() === 401) cc.newUserError().setText('BSL API refused access: ' + res.getContentText().slice(0, 200)).throwException();
   if (res.getResponseCode() !== 200) {
     cc.newUserError().setText('API error ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200)).throwException();
   }

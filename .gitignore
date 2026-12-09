@@ -2,3 +2,8 @@ prototype/api/.venv/
 *.zip
 __pycache__/
 prototype/api/API_KEY
+prototype/api/auth_log.jsonl
+prototype/api/ALLOWED_DOMAIN
+prototype/api/ID_TOKEN_AUDIENCE
+prototype/api/REQUIRE_ID_TOKEN
+.claude/worktrees/

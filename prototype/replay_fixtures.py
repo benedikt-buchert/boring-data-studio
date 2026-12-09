@@ -7,6 +7,7 @@ import app
 sys.path.insert(0, str(Path(__file__).parent))
 from truth import truth
 
+app.TEST_MODE = True  # auth is tested live (E-43, E-44); replay checks data semantics only
 keyfile = Path(__file__).parent / "api" / "API_KEY"
 client = TestClient(app.app, headers={"x-replay": "1", **({"x-api-key": keyfile.read_text().strip()} if keyfile.exists() else {})})
 known = {f["id"] for f in app.SCHEMA}

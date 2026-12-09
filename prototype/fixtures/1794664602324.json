@@ -1,0 +1,17 @@
+{
+ "scriptParams": {
+  "lastRefresh": "1794664241441"
+ },
+ "fields": [
+  {
+   "name": "carrier__value"
+  }
+ ],
+ "configParams": {
+  "apiUrl": "https://215ff07ef4a86a50-195-52-178-55.serveousercontent.com"
+ },
+ "dateRange": {
+  "endDate": "2026-11-13",
+  "startDate": "2026-10-17"
+ }
+}

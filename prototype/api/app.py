@@ -162,9 +162,44 @@ def translate_filters(groups):
 
 app = FastAPI()
 
+import google.auth.transport.requests, google.oauth2.id_token
+_GREQ = google.auth.transport.requests.Request()  # caches Google's signing certificates between calls
+AUTH_LOG = HERE / "auth_log.jsonl"  # git-ignored: contains user emails
+
+def verify_id_token(token):
+    """A-3 / T-1: Google-signed OIDC token from ScriptApp.getIdentityToken(). Returns claims or raises."""
+    aud_file, dom_file = HERE / "ID_TOKEN_AUDIENCE", HERE / "ALLOWED_DOMAIN"
+    audience = aud_file.read_text().strip() if aud_file.exists() else None  # None: signature/issuer/expiry only (discovery)
+    claims = google.oauth2.id_token.verify_token(token, _GREQ, audience=audience)
+    if claims.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise ValueError("wrong issuer")
+    if dom_file.exists() and claims.get("hd") != dom_file.read_text().strip():
+        raise ValueError("domain not allowed")
+    return claims
+
+TEST_MODE = False  # set only by in-process tests (replay_fixtures.py); not reachable over HTTP
+
 @app.middleware("http")
-async def api_key(request: Request, call_next):
-    # PATH_KEY test (O-02): when API_KEY exists, every call must send it as X-API-Key
+async def auth(request: Request, call_next):
+    if TEST_MODE:
+        return await call_next(request)
+    # A-3: verified Google identity token; A-2: X-API-Key when API_KEY exists. REQUIRE_ID_TOKEN makes A-3 mandatory.
+    authz = request.headers.get("authorization", "")
+    if authz.lower().startswith("bearer "):
+        t0 = time.perf_counter()
+        try:
+            claims = verify_id_token(authz[7:])
+        except Exception as e:
+            return JSONResponse(status_code=401, content={"error": f"invalid identity token: {e}"})
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        with AUTH_LOG.open("a") as f:
+            f.write(json.dumps({"t": time.strftime("%H:%M:%S"), "path": request.url.path, "verify_ms": ms, "email": claims.get("email"),
+                                "email_verified": claims.get("email_verified"), "hd": claims.get("hd"), "aud": claims.get("aud"),
+                                "azp": claims.get("azp"), "iss": claims.get("iss"), "ttl_s": claims.get("exp", 0) - claims.get("iat", 0)}) + "\n")
+        request.state.user = claims.get("email")  # hand-off point for BSL auth_hook / row-level security
+        return await call_next(request)
+    if (HERE / "REQUIRE_ID_TOKEN").exists():
+        return JSONResponse(status_code=401, content={"error": "Google identity token required"})
     keyfile = HERE / "API_KEY"
     if keyfile.exists() and request.headers.get("x-api-key") != keyfile.read_text().strip():
         return JSONResponse(status_code=401, content={"error": "invalid API key"})

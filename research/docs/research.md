@@ -2,12 +2,12 @@
 
 | Item | Value |
 |---|---|
-| Status | Baseline for a new code repository. Research only. Updated 2026-11-14 with evidence from a real Data Studio report (section 7.8). Updated 2026-11-15 with the classifier decision (section 7.9). |
+| Status | Baseline for a new code repository. Research only. Updated 2026-11-14 with evidence from a real Data Studio report (section 7.8). Since 2026-11-16 decisions live on the Wayfinder map (section 13). |
 | Date | 2026-11-14 |
 | Writing standard | [ASD-STE100 Simplified Technical English](https://www.asd-ste100.org/) rules. Technical names (getData, Ibis, Docker) are permitted. |
 | Versions tested | boring-semantic-layer 0.3.19, ibis-framework 11.0.0, duckdb 2.0.0, Python 3.12 |
 | Evidence code | [`spikes/spike_bsl_data_studio.py`](../spikes/spike_bsl_data_studio.py), [`spikes/spike_distinct_and_limits.py`](../spikes/spike_distinct_and_limits.py), [`spikes/spike_function_semantics.py`](../spikes/spike_function_semantics.py), [`spikes/spike_compute_location.py`](../spikes/spike_compute_location.py), [`spikes/spike_property_based.py`](../spikes/spike_property_based.py), [`spikes/flights.yml`](../spikes/flights.yml) and the live prototype [`prototype/`](../../prototype/README.md) (API, connector, golden fixtures in `prototype/fixtures/`) |
-| Follow-up | Detailed design is out of scope for all parts. Wayfinder specifies it, with this document as input (section 13.1). |
+| Follow-up | Detailed design is out of scope for all parts. Wayfinder specifies it, with this document as input (section 13). |
 
 ## 1. Purpose and scope
 
@@ -15,11 +15,11 @@ This document defines the baseline for a Data Studio community connector. The co
 
 The document has these objectives:
 
-1. Record the decisions that the team made (section 3).
+1. Record the proposals that the Wayfinder map decides (section 3).
 2. Prove each technical claim with evidence from documentation or code (sections 5 to 7 and 10).
 3. Identify the claims that are not verified. Each such claim becomes a required test (section 12).
 
-The document does not contain implementation code or detailed design. The spike code is evidence only. Wayfinder does the detailed design (section 13.1).
+The document does not contain implementation code or detailed design. The spike code is evidence only. Wayfinder does the detailed design (section 13).
 
 **Product name.** Google renamed Looker Studio to "Data Studio". This document uses "Data Studio" (LS-21).
 
@@ -38,9 +38,9 @@ The document does not contain implementation code or detailed design. The spike 
 | Simulator | A Python model of the Data Studio behavior that this project needs. Tests use it in place of Data Studio. |
 | Golden fixture | A real getData request from Data Studio, saved as a file and used in tests. |
 
-## 3. Decisions
+## 3. Proposals (inputs, not decisions)
 
-These decisions set the direction for the detailed design. They are inputs for Wayfinder. Names, values and formats in them (for example the `__bsl` suffix, the 500,000-row cap, the 300-second timeout and the `metadata.looker_studio` keys) are proposals. Wayfinder can change them. A change must keep the evidence in sections 5 to 7 and 10 valid.
+These proposals are inputs for the Wayfinder map. They are not decisions. A ticket resolution decides each one, and the ticket then holds the decision. Names, values and formats in them (for example the `__bsl` suffix, the 500,000-row cap, the 300-second timeout and the `metadata.looker_studio` keys) are proposals. Wayfinder can change them. A change must keep the evidence in sections 5 to 7 and 10 valid.
 
 | ID | Decision |
 |---|---|
@@ -56,7 +56,7 @@ These decisions set the direction for the detailed design. They are inputs for W
 | D-10 | The connector derives the treatment of each measure from the BSL expression (section 6). |
 | D-11 | Per-field overrides live in BSL `metadata` under the key `looker_studio`. |
 | D-12 | The Docker image contains the models. The build records the git SHA and tag in the image. |
-| D-13 | Version 1 identifies each user: Google identity token (A-3) first, then OAuth2 with the organisation's identity provider (A-5). No shared key in the connector. The authentication layer is pluggable. Row-level security is not in scope for version 1. Decision record: section 11.3.1. |
+| D-13 | Version 1 identifies each user: Google identity token (A-3) first, then OAuth2 with the organisation's identity provider (A-5). No shared key in the connector. The authentication layer is pluggable. Row-level security is not in scope for version 1. Decision record: section 11.3.1 (ticket). |
 | D-14 | One Data Studio data source maps to one BSL model, including its joins. |
 | D-15 | Each model exposes one primary time dimension at day grain. The connector sets `dateRangeRequired` to true. |
 | D-16 | The simulator covers the table body, the summary row, the scorecard, dimension filters, the date range and date-grain bucketing. Blends, comparison periods and report-level calculated fields are not in scope. |
@@ -132,28 +132,9 @@ sequenceDiagram
 
 BSL 0.3.19 contains a FastAPI server (BSL-06). It has model loading, model schema routes, a query route and an authentication hook. The first recommendation was to add the Data Studio routes to the app that `create_app` returns. **Decided 2026-11-15 (O-01):** the project does not host its routes in that app. It is a separate package that uses BSL as a library (section 4.3.1).
 
-### 4.3.1 Decision on the BSL server (2026-11-15)
+### 4.3.1 Decision on the BSL server
 
-Result of a grilling session on O-01. Facts from `server/api.py` and `server/loader.py` of BSL 0.3.19:
-
-- `create_app` accepts one `auth_hook` of type `Request -> bool` (or `api_key`, not both). A middleware calls it for every path except `/health` and `OPTIONS`. It cannot return a principal.
-- The app always has the routes `/query` (up to 100,000 rows), `/compare-periods`, `/models/{name}/schema` and `/models/{name}/dimensions/{dim}/values` (up to 1,000 values). No setting removes them.
-- App-wide exception handlers change every `ValueError` to 400 and every other exception to 500 `Internal server error`.
-- BSL has no plugin point for the server. Its only entry points are the `bsl` CLI and a xorq tag handler. `bsl serve` calls `create_app` directly.
-- `load_models` reads a Python file (`BSL_CONFIG_PATH`, default `semantic_config.py`) that defines a mapping `MODELS`.
-
-| ID | Decision |
-|---|---|
-| AD-14 | The Data Studio routes are not hosted in the app of `create_app`. Reasons: its extra routes give each accepted viewer full query access past our limits (AD-10, AD-11, R-01); one bool hook cannot give a principal or run several authenticators (AD-01, AD-05); its app-wide handlers hide the typed errors that the connector needs. This replaces the first recommendation of section 4.3. |
-| AD-15 | The API is an installable Python package that depends on BSL. It has two layers: a mountable FastAPI `APIRouter`, and a minimal standalone app with only `/health` and the Data Studio routes. Production and the Docker image (D-03) use the standalone app. Mounting the router into a BSL app is possible but not recommended (AD-10). |
-| AD-16 | The API loads models with BSL `load_models` (`BSL_CONFIG_PATH`, `MODELS` mapping). YAML stays the authoring format and is loaded inside the config file. One model repository serves `bsl serve` and this API. |
-| AD-17 | The API pins `boring-semantic-layer==0.3.19`. A version change is intentional and must pass `make check` and the spikes as contract tests. `docs/bsl-gotchas.md` lists the BSL internals that the API uses. |
-| AD-18 | Names: distribution `boring-data-studio`, import `boring_data_studio`, one CLI `bsl-datastudio` with the commands `serve` and `new-key` (replaces `bsl-api` in AD-09). `requires-python >=3.12`. The package depends on `fastapi` directly, not on `boring-semantic-layer[server]`; only the mounted mode needs that extra. |
-| AD-19 | The router enforces the authenticators (AD-05) as a router-level FastAPI dependency in every host. The principal comes from this dependency. In a BSL host, the BSL `auth_hook` is only an additional outer gate. |
-| AD-20 | The router registers no app-wide exception handlers. Each route catches its errors and returns the typed error body of the API contract (user error or system error). |
-| AD-21 | The router uses relative paths (for example `/schema`, `/data`). The host sets the prefix: the standalone app mounts at the root. The connector API URL includes the prefix. Path versioning is part of the API contract (section 13.1). |
-| AD-22 | Internal stage (D-04): install from a git tag (`uv add "git+https://…@<tag>#subdirectory=api"`) and from the Docker image. Publication on PyPI starts when the project becomes open source. |
-| AD-23 | Repository layout: `api/` (uv project, src layout `api/src/boring_data_studio/`, `api/tests/`) and `connector/`. `prototype/` stays frozen as evidence. `make check` moves to `api/` when the package passes the schema self-check and the fixture replay. |
+Moved to the ticket [Build on the BSL FastAPI app or a separate app?](https://github.com/benedikt-buchert/boring-data-studio/issues/1) (AD-14..AD-23).
 
 ## 5. Evidence: Data Studio connector contract
 
@@ -441,46 +422,15 @@ The prototype in `prototype/` ran the flights model through a real community con
 | E-41 | Page 4 opened, then browser reload, then switch to edit mode | First open: 4 getData. Reload 40 s later and edit mode 75 s later: **no** getData, only `getAuthType`/`isAdminUser`. Data Studio serves repeated queries from its server cache across reloads and modes (LS-29). Failed results are cached too (LS-52). | Executions 12:33–12:35 |
 | E-42 | BSL one-to-many join (`carriers` → `flights`, `type: many`), 4 carriers incl. one without flights | At the one-side grain BSL is exact: fleet_size per carrier, flight_count, avg_distance per carrier equal pandas truth; grand total fleet 3000 (no fan-out); carriers without flights appear with 0/NULL (left join). Grouped by a many-side dimension (`origin`), fleet_size is the fleet of the distinct carriers per origin (2700) plus a NULL-origin row (300). Summed by Data Studio: 11,100 across origins and 240,600 across days, versus the true 3,000. | `prototype/api` probe, 2026-11-14 |
 | E-43 | Second connector `BSL Prototype PathKey` with `AuthType.PATH_KEY`; `setCredentials` validates path + key against `GET /schema` with header `X-API-Key`, stores both in `UserProperties`; API rejects calls without the key (401) | Data Studio renders its own Path / Key form. Wrong key: "Sorry, we submitted your credentials, but the credentials are invalid." Right key: config step, `getSchema` 25/25 fields, `getData` works; requests carry **no** `configParams`, so the API URL is not part of the data source or report config. After the tunnel expired, `isAuthValid` (which also called the API) returned false, and the report showed "Authorisation Required" and asked for path and key again. A new report on the data source needed one extra "Authorise connector" step. | `prototype/connector/Code_pathkey.gs`, data source 44a2c96d…, 2026-11-14 |
+| E-44 | Main connector sends `ScriptApp.getIdentityToken()` as `Authorization: Bearer` (scopes `openid`, `userinfo.email` added; one extra Google consent). API verifies with `google-auth` `id_token.verify_token`: Google signature, issuer, expiry, audience, hosted domain `hd`; `REQUIRE_ID_TOKEN` mode rejects requests without a valid token even when the key is right | Token present on every `getData`, `getSchema` and `setCredentials` call. Claims: `iss` = `https://accounts.google.com`, `aud` = the OAuth client ID of the script's Google Cloud project (constant per Apps Script project; a different project had a different ID), verified `email` and `hd` of the effective user, lifetime 3600 s, no `azp`. Wrong audience: 401, all charts fail. Correct audience in token-only mode: page 3 renders, 47 of 47 numbers equal independent truth. `getIdentityToken()` takes 5–14 ms in Apps Script; API verification 30–40 ms with cached Google certificates, 300–900 ms when the certificates are fetched (9 of 27 calls in this run, the first call after an API restart and some later ones). | `prototype/api/app.py` (`verify_id_token`), `prototype/connector/Code.gs`, `prototype/verification/page3_idtoken.json` |
+| E-45 | Main connector with `forceViewersCredentials: true` in the manifest; second Google account (private Gmail, outside the owner's Workspace domain) opens a report as viewer; API in token-only mode, domain check off for this run | **The viewer's email reaches the API.** Every `getSchema`/`getData` of the viewer carried a token with the viewer's verified Gmail address (`email_verified` true, no `hd`, same `aud` as the owner's tokens, lifetime 3600 s); the scorecard showed the same 904 as for the owner. Findings on the way: (1) the flag does **not** change existing data sources: the old data source stayed at owner's credentials and its "Change datasource credentials" button was disabled; only a data source created after the change got "Data credentials: Viewer". (2) With viewer's credentials the viewer needs view access to the **reusable data source** (else "Unknown data source") and to the **Apps Script project** (head deployment; else the connector never runs), not only to the report. (3) Each viewer authorises once: "Authorise connector to view complete report" → Google consent → own Path / Key form (PATH_KEY credentials are per user). (4) Sharing the script outside the Workspace domain shows a "Share anyway" warning; without confirming it the share silently does not happen. (5) One owner `setCredentials` verification took 8.2 s (cold certificate fetch), and Data Studio reported the credentials as invalid; the retry passed in 92 ms. (6) Google refuses sign-in of a private account in the automated MCP Chrome ("This browser or app may not be secure"); the viewer side needs a normal browser. | `prototype/api/auth_log.jsonl` (git-ignored), data source 5adb8586…, report 8cb2d365…, 2026-12-09 |
 | E-29 | Default date range | `dateRange` is the last 28 days without today when the chart uses "Auto". | `1794637700526.json` |
 
 **Corrections to earlier sections.** Section 7.7 said that summary rows are not safe for `compute: bsl` (E-19). This was wrong: the summary row is a separate query (LS-50), so it is safe (E-26). E-19 applies to date-grain changes (E-28) and to mixed requests (E-25).
 
-### 7.9 Decision on classification (2026-11-15)
+### 7.9 Decision on classification
 
-Result of a grilling session on the classifier (Wayfinder #5). It makes sections 7.2 to 7.7 concrete for version 1. Where this section and sections 7.2 to 7.7 do not agree, this section applies.
-
-**Translation table.** The classifier is data driven. A translation table maps each Ibis node to one of four shapes. Each shape is one code path. A table row only fills in a shape.
-
-| Shape | What the connector generates | Example |
-|---|---|---|
-| `direct` | A metric with its own Data Studio aggregation | `Sum` → `SUM` |
-| `helpers` | A formula over generated BSL helper measures (R-12) | `Mean` → `SUM($h_sum) / SUM($h_count)` |
-| `raw_value` | A formula over a hidden raw dimension, with a row mode (section 7.6) | `CountDistinct` → `COUNT_DISTINCT($x_value)`, grouped |
-| `scalar` | An operation or function on aggregated values inside a calculated measure | `Add` → `+`, later `Abs` → `ABS()` |
-
-A row has these values: Ibis node, shape, formula template, row mode (`raw_value` only), optional `backends` restriction, and evidence ID.
-
-| ID | Decision |
-|---|---|
-| AD-24 | The classifier uses only the translation table. A node that has no row is not decomposable. It is excluded, or it is exposed as fixed grain when `compute: bsl` or `both` asks for it. This also applies to a new node type after a BSL or Ibis upgrade. |
-| AD-25 | The table is a data file in the package. It has two parts: aggregations and scalar operations. The four shapes are the only code paths. A row with an unknown shape stops the start of the API. |
-| AD-26 | Rows in version 1. Aggregations: `Sum`, `Count`, `CountStar`, `Min`, `Max` (`direct`); `Mean` (`helpers`, the count helper counts non-NULL values, E-05); `CountDistinct` (`raw_value`, grouped mode). Scalar: `Add`, `Subtract`, `Multiply`, `Divide`, `Negate`, `Literal`, `Cast`. |
-| AD-27 | A deployment can give its own table file in configuration. The file can add rows and disable rows. An added row can use only a Data Studio function that the simulator implements. A row has no "unverified" mode. |
-| AD-28 | Proof of a row: `make check` generates a property test for each row (E-21 method: DuckDB, random tables with NULLs and duplicates, random grains, the summary row). The test compares the simulator result of the Data Studio formula with BSL. A failed test stops `make check`. A new shape or a new row mode needs a golden fixture from real Data Studio in addition. A new scalar function needs only the property test. |
-| AD-29 | A row can have a `backends` list. On other backends the classifier treats the node as not decomposable. The version 1 rows have no restriction. Use the restriction for rows that differ between backends, for example `PERCENTILE` (quantile method, section 7.6). |
-| AD-30 | Raw mode is not in version 1. `Median`, `Quantile`, `StandardDev` and `Variance` are available only with `compute: bsl` (E-32). The key `allow_raw_mode` is removed. The raw-mode rows of section 7.6 can come back as table rows later. |
-| AD-31 | `ApproxCountDistinct` has no row in version 1. It is available only with `compute: bsl`. The connector does not map it to an exact count, because that changes the meaning of the measure. |
-| AD-32 | Conditional aggregations (Ibis `where=`): `Sum`, `Count`, `Min` and `Max` keep their shape (E-15, E-31). For `Mean`, both helpers get the condition. A conditional `CountDistinct` is not decomposable in version 1 (only `compute: bsl`). |
-| AD-33 | Calculated measures. A calculated measure is a formula only when each operation has a scalar row and each referenced measure is decomposable. The formula expands each reference down to base or helper fields (D-23), for example a reference to a mean becomes `(SUM($h_sum) / SUM($h_count))`. A reference to an excluded or a `bsl`-only measure makes the calculated measure not decomposable. |
-| AD-34 | `compute: auto` excludes each measure that the classifier cannot prove safe (D-05). It never changes to `bsl` by itself. The API writes the reason for each excluded measure to the log. `make check` prints a classification report (field, shape or reason). |
-| AD-35 | Distinct counts are on by default (`auto` gives the `data_studio` field). NULL behavior is equal (E-24). When the rows exceed the cap, the row guard returns an error (R-01). The modeller then sets `compute: both` or `bsl` (R-07). |
-| AD-36 | One-to-many joins (R-13). A measure of the "many" side is decomposable over all dimensions. A measure of the "one" side is classified as "decomposable on its own side". The API rejects a request that contains such a measure together with a dimension or a filter of the many side, with a user error that names the measure and the field (Wayfinder #8). When the primary time dimension (D-15) is on the many side, a one-side measure can never be used, because each request has a date range. Then schema generation fails with an error, unless the measure has `compute: bsl` or `expose: false`. |
-| AD-37 | Measures of joined models use the same rules, including AD-36. They are exposed only when their metadata has `expose: true`. Field ID rules: Wayfinder #6. |
-| AD-38 | Classification runs once when the API loads the models. These conditions stop the start of the API and `make check`: an unknown key under `metadata.looker_studio`, a value of `compute` that is not valid, `compute: both` on a measure without a `data_studio` field, and a generated formula with a `$` reference that is not in the schema (LS-06). |
-
-**Override keys in version 1** (replaces the table of section 7.5): `expose` (default true for fields of the own model, false for measures of joined models), `label`, `group`, `semantic_type`, `compute` (`auto`, `data_studio`, `bsl`, `both`), `primary_time`, `max_rows`. Each other key is an error (AD-38).
-
-**For Wayfinder #6.** Names of helper fields and raw dimensions, and the description text for "decomposable on its own side" (AD-36), are part of the field specification.
+Moved to the ticket [How does the classifier decide field type and compute location?](https://github.com/benedikt-buchert/boring-data-studio/issues/5) (AD-24..AD-38).
 
 ## 8. Request translation
 
@@ -650,6 +600,8 @@ Status of each item: **Derived** (a calculation from the proven values in sectio
 | R-14 | Budget the API for N parallel requests per page view (N = data components + summary rows) and per-call Apps Script overhead of about 1 s. Keep the global row cap (R-02) below 1,000,000; Data Studio rejects more with an unhelpful system error, so the API must return its own error first (R-01). | E-39, E-40. |
 | R-15 | `isAuthValid` checks only that path and key are stored; it does not call the API. Validate the key once in `setCredentials`. Report API outages from `getData` with `newUserError`. Otherwise every outage looks like a credentials problem to every viewer, and every page load spends extra URL Fetch calls (`isAuthValid` runs on each load, E-40). | E-43. |
 | R-16 | Credentials live in the effective user's `UserProperties`. With owner's credentials only the data source owner enters the key; with viewer's credentials every viewer needs a key. Decide key distribution together with LS-32 / R-05. | E-43. |
+| R-17 | Send the same authentication on every connector call, including the credential check in `setCredentials`; otherwise a stricter API mode (token required) rejects valid credentials. Show the API's 401 reason in the user error instead of a fixed "wrong key" text. | E-44. |
+| R-18 | For A-3 configure the expected audience per connector deployment: it is the OAuth client ID of that Apps Script project's Google Cloud project, and it changes when the connector moves to another project (for example a dedicated standard GCP project for the Partner Connector). | E-44. |
 
 ## 11. Release readiness
 
@@ -684,13 +636,24 @@ D-13 asks for a pluggable authentication layer. The prototype verified `PATH_KEY
 |---|---|---|---|---|---|---|---|
 | A-1 | `NONE` + URL in config | API URL in each data source config | None | None | Simplest | API open to anyone who knows the URL; URL in every request and data source | Code (prototype until E-43) |
 | A-2 | `PATH_KEY` | User enters API URL and key; stored in `UserProperties` (LS-57); sent as a header | None (shared key) | Static key per API, manual rotation, distribution to every key holder (R-16) | Works with any hosting; one connector serves any API (O-02); URL change is one re-entry per user | No user identity, so no row-level security or per-user audit | **Code, adopted** (E-43) |
-| A-3 | Google identity token (OIDC) | Connector sends `ScriptApp.getIdentityToken()` as `Authorization: Bearer`; API verifies signature, audience and email domain or group (LS-54) | Verified Google email of the effective user | None (Google signs; tokens expire after about one hour) | No secret to distribute or rotate; access removed through Google accounts and groups; enables row-level security later and an audit trail; fits Workspace-first distribution (D-04) | Needs the `openid` and `userinfo.email` scopes; API must know the script's OAuth client ID (audience); real per-viewer identity needs `forceViewersCredentials`; API must reach Google's certificate endpoint (cacheable) | Doc, not tested (T-1) |
+| A-3 | Google identity token (OIDC) | Connector sends `ScriptApp.getIdentityToken()` as `Authorization: Bearer`; API verifies signature, audience and email domain or group (LS-54) | Verified Google email of the effective user | None (Google signs; tokens expire after about one hour) | No secret to distribute or rotate; access removed through Google accounts and groups; enables row-level security later and an audit trail; fits Workspace-first distribution (D-04) | Needs the `openid` and `userinfo.email` scopes; API must know the script's OAuth client ID (audience); real per-viewer identity needs `forceViewersCredentials`; API must reach Google's certificate endpoint (cacheable) | **Code, verified with owner's credentials** (E-44) and viewer's credentials (E-45) |
 | A-4 | Google OAuth access token | Connector sends `ScriptApp.getOAuthToken()`; API checks it with Google token info (LS-55) | Google email of the effective user | None | Same identity benefits as A-3 | Token-info call per request (needs caching); access tokens are not meant as API credentials for third parties; A-3 is the cleaner form | Doc, not recommended |
 | A-5 | `OAUTH2` with a third-party identity provider | User signs in to the organisation's IdP (Okta, Entra, Google) via `apps-script-oauth2`; connector sends the access token (LS-53) | IdP identity with scopes | OAuth client secret in the script; refresh-token handling | Standard, revocable, scoped, per-user tokens; works with any IdP | Most build effort (client registration, callback, refresh); client secret in `ScriptProperties` is visible to script editors (LS-57) | Doc, not tested |
 | A-6 | Service-account key in the connector | Connector holds a service-account key and mints tokens, for example for an IAM-protected Cloud Run service (LS-56) | The service account, not the user | Long-lived private key in `ScriptProperties`, readable by every script editor (LS-57) | Keeps the API private behind Cloud Run IAM | Shared long-lived secret with high privilege; no user identity; key rotation is manual | Doc, **not recommended** |
 | A-7 | Cloud Run IAM with A-3 tokens | Cloud Run custom audience set to the script's OAuth client ID; viewers' Google group gets `roles/run.invoker` (LS-56) | Google email, checked by Cloud Run before the API runs | None | API needs no token code; unauthenticated traffic never reaches the container | Only for APIs on Cloud Run; whether Apps Script identity tokens pass Cloud Run's audience check is unverified | Doc, not tested (T-2) |
 | A-8 | Shared API key in `ScriptProperties`, auth type `NONE` | The deployer stores the API URL and key in `ScriptProperties` once per connector deployment; the connector sends the key as a header (LS-59 pattern) | None (shared key) | Static key per deployment, readable by script editors (LS-57) | Report owners and viewers enter nothing; no cloud credential in Apps Script; works on any cloud | One connector deployment per API (conflicts with O-02 for open source); rotation needs a script-property change by an editor | Doc |
 | A-9 | Personal API token issued by the API (Matomo pattern, LS-63) | The user signs in to a token page of the API with the organisation's identity provider (OIDC, on the API side) and gets a personal, revocable token. The connector uses `PATH_KEY` or `USER_TOKEN`: API URL and personal token in `UserProperties` | The user who owns the token | Per-user tokens, stored as hashes in the API; revocation per user | One gallery connector serves every organisation; the identity provider is configured on the API, not in the script (avoids LS-62); a token works only at the API that issued it (no replay as in O-13) | The API needs a token page, a token store and an OIDC login; every viewer needs a token with viewer's credentials; a token is a long-lived secret that a user can paste into a wrong URL | Doc (pattern) |
+
+**Combining methods.** Data Studio allows one auth type per connector (LS-53); it only decides which credential form the user sees. The connector can still send every credential it has on each call: the prototype sends the `PATH_KEY` key and the A-3 identity token together (E-44). The API then applies the policy.
+
+| ID | Policy | Rule at the API | Use | Risk |
+|---|---|---|---|---|
+| P-1 | Any of | One valid method is enough (token or key) | Migration, mixed user groups | Security equals the weakest method |
+| P-2 | All of | Valid token and valid key | Key selects the API instance or tenant, token identifies the person; a leaked key alone gives no access | Two credentials to manage |
+| P-3 | Per principal | Workspace users must present a token; named keys only for machine clients (CI, fixture replay, other tools) | Production with automation | Keys need names, a revocation list and hashed storage |
+| P-4 | Separate deployments | One code base, two connector deployments (for example "Google sign-in" and "API key"), chosen at build time | Open-source users with and without Google | Two connector listings to maintain |
+
+The prototype implements P-1 by default and token-only through `REQUIRE_ID_TOKEN` (E-44). Every request should resolve to one principal (email or key name) that goes to the BSL `auth_hook` and the audit log. Recommended: P-2 or token-only for Workspace deployments plus P-3 for machine clients; P-4 for the open-source release; P-1 in production only with named, revocable keys.
 
 **Recommendation.**
 
@@ -703,40 +666,13 @@ D-13 asks for a pluggable authentication layer. The prototype verified `PATH_KEY
 
 | ID | Test | Decides |
 |---|---|---|
-| T-1 | Connector sends `getIdentityToken()`; API verifies it with `google-auth` (`id_token.verify_oauth2_token`), checks audience and domain; test with owner's and with viewer's credentials. | Whether A-3 works in Data Studio and which email the API sees in each credentials mode |
+| T-1 | Connector sends `getIdentityToken()`; API verifies it with `google-auth` (`id_token.verify_oauth2_token`), checks audience and domain; test with owner's and with viewer's credentials. | Whether A-3 works in Data Studio and which email the API sees in each credentials mode **Result (E-44):** works with owner's credentials; the API sees the owner's verified email. **Result (E-45):** works with viewer's credentials; the API sees the viewer's verified email. Needs a new data source and viewer access to data source and script. |
 | T-2 | Deploy the API to Cloud Run with IAM required and the script's OAuth client ID as custom audience. | Whether A-7 removes token code from the API |
-| T-3 | Measure the extra latency of token creation in Apps Script and of verification in the API (certificate cache warm and cold). | Cost of A-3 per getData (compare E-40 overhead) |
+| T-3 | Measure the extra latency of token creation in Apps Script and of verification in the API (certificate cache warm and cold). | Cost of A-3 per getData (compare E-40 overhead) **Result (E-44):** 5–14 ms token creation, 30–40 ms verification warm, up to 0.9 s when Google certificates are fetched. Keep one long-lived verifier process or pre-warm the certificate cache. |
 
-### 11.3.1 Decision for version 1 (2026-11-15)
+### 11.3.1 Decision for version 1
 
-Result of a grilling session on O-12. It replaces the key-based plan of D-13.
-
-| ID | Decision |
-|---|---|
-| AD-01 | The API identifies each user. There are no per-user data permissions in version 1, but each request has a principal (the user's email). The API passes it to the BSL `auth_hook`. |
-| AD-02 | Two connector deployments from the same code, because a deployment has one auth type. Deployment G uses A-3: auth type `NONE`, `ScriptApp.getIdentityToken()` sent as `Authorization: Bearer`. Deployment O uses A-5: auth type `OAUTH2` with the organisation's identity provider. |
-| AD-03 | Order: T-1, then A-3, then A-5. Both are in version 1. |
-| AD-04 | Viewer's credentials (`forceViewersCredentials`). Each viewer authorises the connector once (Google consent; for A-5 also the identity-provider login). Each viewer gets their own Apps Script quota (R-05, R-14). |
-| AD-05 | The API has an `Authenticator` interface. Each implementation takes the request and returns a principal or rejects the request. Configuration selects the active authenticators. The connector builds auth headers in one function. A new method is a new authenticator and, where needed, a new connector deployment. |
-| AD-06 | `GoogleIdTokenAuthenticator` (A-3) checks signature (Google certificates, cached), audience (the script's OAuth client ID), expiry and email domain (`ALLOWED_DOMAIN`). A Google group check comes later (needs a Directory lookup). The API needs no Google hosting. |
-| AD-07 | `OidcAuthenticator` (A-5) is generic: issuer, audience and group claim come from configuration. Entra ID is tested first. A public client with PKCE (LS-60) is preferred; if the provider needs a secret, it goes in `ScriptProperties` (LS-57). A leaked secret alone gives no data access. |
-| AD-08 | The API reaches the warehouse with its own cloud identity (IAM role on AWS, Managed Identity on Azure, service account on GCP), read-only on the modelled tables. No cloud credential is in Apps Script (A-6 rejected). |
-| AD-09 | No shared key in the connector. An `ApiKeyAuthenticator` exists only for machine clients (tests, CI, fixture replay) and is off in production by default. Machine keys: format `bsl_<id>_<32 random bytes>` from `bsl-datastudio new-key` (AD-18); the API holds only SHA-256 hashes (from an environment variable filled by the cloud secret manager), compares in constant time, logs only the key ID, accepts two keys for rotation; manual rotation every 90 days and on leak, with a runbook. |
-| AD-10 | Exposure: anyone the API accepts can query every modelled field, not only the fields of one report. Each deployment exposes only the models meant for its reports; no personal or ID dimensions in version 1 models. |
-| AD-11 | The API applies a rate limit per principal. Each deployment sets the warehouse cost cap (for example BigQuery `maximum_bytes_billed`, a Snowflake resource monitor). The row cap and timeout (R-01, R-04) limit one request, not a request loop. |
-| AD-12 | Production code does not write request bodies to disk. Fixture capture (`prototype/api/app.py`, `/data`) is a dev-only switch. |
-| AD-13 | Gallery stage target: A-9 (personal API tokens issued by each organisation's API after an OIDC login on the API side, LS-63). It needs a writable token store, a token page and one more `Authenticator`. Version 1 does not change for it. |
-
-**Rejected or deferred.** A-8 and A-2 as the user-facing method: a shared key gives full read access to all modelled data to anyone who has it, and with A-8 to anyone who can use the connector. Automated key rotation: Google has no API to set `ScriptProperties` from outside; self-rotation needs a writable key store and does not stop a thief who holds the current key. Native BigQuery service-account credentials do not apply (LS-58).
-
-**Gallery stage.** A-3 is safe in version 1 because the API URL is fixed. In a published connector it is not safe without changes: `getIdentityToken()` always has the audience of the one shared script, so every organisation's API must accept the same audience. A malicious API URL in a data source receives the viewer's token and can replay it for about one hour at the viewer's own organisation's API. Open item O-13.
-
-**Additional required tests.**
-
-| ID | Test | Decides |
-|---|---|---|
-| T-5 | Deployment O with Entra ID and viewer's credentials: login, token refresh, API verification of issuer, audience and group claim. | Whether A-5 works in Data Studio |
-| T-6 | Entra public client with PKCE from Apps Script, without a client secret. | Whether AD-07 needs a secret in `ScriptProperties` |
+Moved to the ticket [Which v1 auth methods and credentials mode, and how are keys handed out?](https://github.com/benedikt-buchert/boring-data-studio/issues/12) (AD-01..AD-13, T-5, T-6).
 
 ## 12. Unverified claims: required tests
 
@@ -781,49 +717,11 @@ These questions are about the internal behavior of Data Studio. No documentation
 |---|---|---|
 | U-20 | Which SQL does the native PostgreSQL connector send for a table body, a summary row, a scorecard, a filter and a date-grain change? Does it send a separate query for the summary row? | Statement log of a plain PostgreSQL database (section 14.3). |
 
-## 13. Open items
+## 13. Open items and handover
 
-| ID | Item | Owner |
-|---|---|---|
-| O-01 | Extend the BSL FastAPI app, or build a separate app that only uses BSL as a library (section 4.3). | **Decided 2026-11-15:** separate installable package with a mountable router and a standalone app (section 4.3.1). |
-| O-02 | Use `PATH_KEY` from version 1 (section 11.2). | **Superseded 2026-11-15** by section 11.3.1: version 1 uses A-3 and A-5. The prototype keeps PATH_KEY (E-43) as evidence only. |
-| O-03 | Detailed design of all parts (section 13.1). | Wayfinder |
-| O-04 | Production cache design, for example Redis (D-19). | Later |
-| O-05 | Evaluate the PostgreSQL-protocol alternative (sections 14.1 and 14.3): expose BSL through the PostgreSQL wire protocol and use the native PostgreSQL connector. This avoids the Apps Script limits, but Data Studio then generates SQL that the API must translate. | Later |
-| O-14 | Propose an upstream plugin point to BSL (for example an entry-point group `boring_semantic_layer.server_routes` that `bsl serve` loads), so that the router can run in `bsl serve`. Not before version 1 works (section 4.3.1). | Later |
+Open questions, decisions and scope live on the Wayfinder map [Wayfinder: Boring Data Studio v1 — spec and implementation backlog](https://github.com/benedikt-buchert/boring-data-studio/issues/14) and its child tickets. Each decision lives in one place only: the resolution comment of its ticket. This document holds evidence only.
 
-### 13.2 Open items from the prototype retrospective (2026-11-14)
-
-Decisions the team must take before connector development starts. Evidence: `prototype/README.md`, `docs/`.
-
-| ID | Item | Options | Owner |
-|---|---|---|---|
-| O-06 | Sandbox permissions for agent sessions: `kill` of a stale MCP Chrome, `ssh -R` tunnels and `npx cloudflared` were each denied once and cost a round-trip to the user. | Add an allowlist to `.claude/settings.json`, or accept the prompts. | Team |
-| O-07 | Global `RTK.md` steering points to `rtk`, which is not installed. The hook turned `cat` output of this document into fragments. | Install `rtk`, or remove the pointer. | Team |
-| O-08 | Public URL for the API during golden-fixture runs. localhost.run rotates its domain every few minutes and Data Studio caches each failure (LS-52). serveo.net is stable only while the ssh session lives. | Registered serveo key with a fixed subdomain, ngrok reserved domain, or a small cloud deployment (needs billing). | Team |
-| O-09 | This document exceeds the agent read limit (740 lines) and must be paged. | Move the evidence tables (sections 5 to 7) to `research/docs/evidence.md` with a pointer, or keep as is. | Team |
-| O-10 | The Serena MCP instruction is loaded every session and was not used in the prototype. | **Done 2026-11-14:** disabled for this repository (`disabledMcpServers: ["serena"]` in the project entry of `~/.claude.json`; re-enable with `/mcp`). | Team |
-| O-11 | No CI. `make check` (schema self-check + replay of all golden fixtures in-process) is the candidate gate. `prototype/verify_dashboard.py` stays manual because it needs a browser dump. | Add CI with `make check` when the repository is created. | Wayfinder |
-| O-12 | Choose the authentication method for version 1: A-2 (`PATH_KEY`, verified) or A-3 (Google identity token, recommended for Workspace, needs T-1). Choose owner's or viewer's credentials together with it. | **Decided 2026-11-15:** A-3 then A-5, viewer's credentials (section 11.3.1). | Team |
-| O-13 | Token replay in the gallery stage (section 11.3.1): A-3 tokens of a shared connector are valid at every API that trusts its audience (LS-61). | Docs check 2026-11-15: an identity provider per organisation in one gallery connector is not supported as documented (LS-62). For several organisations with their own permissions, each organisation deploys its own connector copy (own audience, own IdP settings). A gallery listing fits only one shared identity provider or a shared-key method. Gallery connectors studied (LS-63, LS-64) solve shared auth with per-user tokens from the backend: candidate A-9. **Decided 2026-11-15:** A-9 is the target design for the gallery stage; version 1 stays A-3 then A-5 (section 11.3.1). A-9 is one more `Authenticator` (AD-05). | Team |
-
-### 13.1 Handover to Wayfinder
-
-Wayfinder specifies the detailed design of each part below. Each part lists its inputs in this document.
-
-| Part | Inputs |
-|---|---|
-| API contract (`/schema`, `/data`, errors) | Section 4, 8, BSL-06, LS-11, LS-16, R-01, R-03, R-04 |
-| Schema generation (fields, formulas, helpers, IDs, labels, descriptions) | Section 7, D-11, D-22, D-23, D-28, LS-02 to LS-10 |
-| Metric classifier and compute location | Section 7.2, 7.6, 7.7, D-10, D-20, D-25, E-02 to E-20 |
-| Request translation (fields, filters, date range, row modes) | Section 8, D-24, BSL-07 to BSL-09, E-16, E-17 |
-| Limits and guards | Section 10, D-21, R-01 to R-10 |
-| Simulator and test system | Section 9, D-16, E-21, U-01 to U-20 |
-| Connector (TypeScript, auth, deployment) | D-13, D-18, D-26, LS-20, LS-32, LS-53 to LS-57, section 11.3, section 14 |
-| Versioning and environments | D-06, D-12 |
-| Caching | D-19, O-04, LS-29 |
-| Release and publishing | Section 11, LS-27 |
-| PostgreSQL-protocol alternative | Section 14.3, O-05, U-20 |
+The former O-xx items: O-01, O-02, O-12 and O-13 are decided in the tickets for the BSL server and for auth. O-08 is part of the hosting ticket, and O-11 is part of the repository infrastructure ticket. O-04, O-05, O-06, O-07, O-09 and O-14 are out of scope on the map. O-10 is done.
 
 ## 14. Prior art and libraries
 
