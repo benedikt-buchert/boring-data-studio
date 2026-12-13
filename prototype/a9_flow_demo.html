@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- PROTOTYPE throwaway (#28): click-through of the A-9 flow found in E-46..E-50. Simulated; no Google, no API. -->
+<meta charset="utf-8"><title>A-9 flow demo (prototype)</title>
+<style>
+body{font:14px system-ui;margin:0;display:grid;grid-template-columns:1fr 380px;height:100vh}
+main{padding:24px;overflow:auto;background:#f1f3f4}
+aside{background:#202124;color:#e8eaed;padding:16px;overflow:auto;font:12px ui-monospace,monospace}
+.report{background:#fff;border-radius:8px;padding:20px;min-height:320px;position:relative;box-shadow:0 1px 3px #0003}
+.bar{display:flex;gap:8px;margin-bottom:12px}
+button{font:inherit;padding:6px 12px;border-radius:4px;border:1px solid #dadce0;background:#fff;cursor:pointer}
+button.primary{background:#1a73e8;color:#fff;border:0}button:disabled{opacity:.4;cursor:default}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.chart{border:1px dashed #ccc;height:120px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:28px}
+.err{font-size:14px;color:#1a73e8;cursor:pointer}
+.dialog{position:absolute;inset:0;background:#0006;display:flex;align-items:center;justify-content:center}
+.dialog>div{background:#fff;padding:20px;border-radius:8px;width:420px}
+input{width:100%;box-sizing:border-box;padding:6px;margin:4px 0 10px;font:inherit}
+a{color:#1a73e8}.note{background:#fef7e0;border-left:3px solid #f9ab00;padding:8px 12px;margin:12px 0}
+.approve{background:#fff;border-radius:8px;padding:16px;margin-top:16px;box-shadow:0 1px 3px #0003}
+h3{margin:.2em 0}.log div{border-bottom:1px solid #333;padding:3px 0}.k{color:#8ab4f8}
+</style>
+<main>
+  <div class="note" id="step"></div>
+  <div class="bar">
+    <label><input type="radio" name="mode" value="dialog" checked style="width:auto"> Proposed: device flow in credentials dialog (E-48)</label>
+    <label><input type="radio" name="mode" value="getdata" style="width:auto"> Original AD-204: device flow in getData (E-47)</label>
+  </div>
+  <div class="report">
+    <div class="bar"><b style="flex:1">Report (viewer's credentials)</b>
+      <button onclick="reload()">⟳ Reload page</button><button onclick="refresh()">Refresh data</button>
+      <button onclick="wait(61)">Wait 61 min</button><button onclick="steal()">Attacker replays old token</button><button onclick="reset()">Start over</button></div>
+    <div class="charts"><div class="chart" id="c0"></div><div class="chart" id="c1"></div></div>
+    <div id="dlg"></div>
+  </div>
+  <div class="approve" id="approve" hidden></div>
+</main>
+<aside><h3>State</h3><pre id="state"></pre><h3>Calls</h3><div class="log" id="log"></div></aside>
+<script>
+const URL_ = 'https://bsl.example.com';
+let S, t0;
+function reset(){ S={now:0, props:{}, api:{tokens:{}, codes:{}}, chartCache:[null,null], dialogOpen:false, typedUrl:''}; logEl.innerHTML=''; render(); }
+const logEl=document.getElementById('log'), mode=()=>document.querySelector('[name=mode]:checked').value;
+const log=(fn,msg)=>{logEl.insertAdjacentHTML('afterbegin',`<div><span class=k>t+${S.now}m ${fn}</span> ${msg}</div>`)};
+const rnd=()=>Math.random().toString(16).slice(2,6).toUpperCase();
+// --- stub API (same rules as a9_stub.py) ---
+function apiStart(){ const c=rnd()+'-'+rnd(); S.api.codes[c]={approved:false}; log('POST /v1/device','→ code '+c); return c; }
+function apiExchange(c){ const r=S.api.codes[c]; if(!r||!r.approved) return null; delete S.api.codes[c]; const t=issue(); log('POST /v1/device/token','→ token '+t); return t; }
+function issue(){ const t='bdsp_'+rnd().toLowerCase(); S.api.tokens[t]={born:S.now,successor:null,replacedAt:null,revoked:false}; return t; }
+function apiData(tok){ const r=S.api.tokens[tok]; if(!r||r.revoked){ log('POST /data',`token ${tok} → 401`); return {status:401}; }
+  if(r.successor){ if(S.now-r.replacedAt>10){ let t=tok; while(t){S.api.tokens[t].revoked=true;t=S.api.tokens[t].successor;} log('POST /data',`<b style=color:#f28b82>old token ${tok} after grace → THEFT, family revoked</b>`); return {status:401}; }
+    log('POST /data',`old ${tok} in grace → same successor ${r.successor}`); return {status:200,newTok:r.successor}; }
+  if(S.now-r.born>=60){ const n=issue(); r.successor=n; r.replacedAt=S.now; log('POST /data',`${tok} is ${S.now-r.born} min old → 200 + X-A9-New-Token ${n}`); return {status:200,newTok:n}; }
+  log('POST /data',`${tok} → 200`); return {status:200}; }
+// --- connector (Apps Script) ---
+const isAuthValid=()=>!!S.props.path && (mode()==='getdata' || !!S.props.token);
+function getAuthTypeHelp(){ return S.props.device ? `${URL_}/device?code=${S.props.device}` : 'https://example.com/help'; }
+function setCredentials(path){ log('setCredentials',`path=${path} key="-"`);
+  if(path!==S.props.path){ S.props={path}; }
+  if(mode()==='dialog' && !S.props.token){ const t=S.props.device && apiExchange(S.props.device); if(t){S.props.token=t; delete S.props.device;} else if(!S.props.device) S.props.device=apiStart(); } }
+function getData(i){
+  if(!S.props.token && mode()==='dialog') return {err:'Signed out. Reload to sign in again.'};
+  if(!S.props.token){ // original AD-204 design only
+    if(S.props.device){ const t=apiExchange(S.props.device); if(t){S.props.token=t; delete S.props.device;} }
+    if(!S.props.token){ const c=apiStart(); S.props.device=c; log('getData #'+i,'throws newUserError with code '+c+' (parallel charts each start one!)'); return {err:`Sign in: open ${URL_}/device?code=${c} and approve ${c}. Then reload this report.`}; } }
+  const r=apiData(S.props.token);
+  if(r.newTok){ S.props.token=r.newTok; log('getData #'+i,'wrote new token to UserProperties'); }
+  if(r.status===401){ delete S.props.token; return {err:'BSL API refused access (401). Reload to sign in again.'}; }
+  return {ok:[904,'3 carriers'][i]}; }
+// --- Data Studio behaviour seen in the spike ---
+function load(force){ if(!isAuthValid()){ S.dialogOpen=true; render(); return; }
+  for(const i of [0,1]){ const c=S.chartCache[i];
+    if(c && c.err && !force.errors){ log('Data Studio','chart '+i+': cached error served, getData NOT run (E-47)'); continue; }
+    if(c && c.ok && !force.ok){ log('Data Studio','chart '+i+': cached result'); continue; }
+    S.chartCache[i]=getData(i); }
+  render(); }
+const reload=()=>load({}), refresh=()=>load({ok:true});
+function wait(m){ S.now+=m; log('clock',`+${m} min`); render(); }
+function steal(){ const old=Object.keys(S.api.tokens).find(t=>S.api.tokens[t].successor && !S.api.tokens[t].revoked);
+  if(!old){ log('attacker','no replaced token yet — let a rotation happen first'); return; } apiData(old); render(); }
+function submit(){ const v=document.getElementById('p').value.trim(); if(!v) return; setCredentials(v); S.dialogOpen=false; load({errors:true}); }
+function approve(c){ S.api.codes[c].approved=true; log('approval page',`viewer logged in at IdP, approved ${c}`); render(); }
+function render(){
+  document.getElementById('state').textContent=JSON.stringify({minute:S.now,'UserProperties (viewer)':S.props,'API tokens':S.api.tokens,'open codes':S.api.codes},null,1);
+  S.chartCache.forEach((c,i)=>{ document.getElementById('c'+i).innerHTML = !c?'—': c.ok?c.ok:`<span class=err onclick="alert(this.dataset.m)" data-m="${c.err.replace(/"/g,'&quot;')}">🔧 See details</span>`; });
+  const help=getAuthTypeHelp();
+  document.getElementById('dlg').innerHTML = !S.dialogOpen?'' : `<div class=dialog><div><h3>Authorise connector</h3>
+    <p>BSL requires your path and key.</p>Path<input id=p placeholder="(never prefilled, E-46)">Key<input value="-" disabled title="must be non-empty; connector ignores it">
+    <button class=primary onclick="submit()">SUBMIT</button> <a href="#" onclick="openHelp();return false">HELP</a> <small>→ ${help}</small></div></div>`;
+  const pending=Object.keys(S.api.codes).filter(c=>!S.api.codes[c].approved);
+  document.getElementById('approve').hidden=!pending.length;
+  document.getElementById('approve').innerHTML=`<h3>${URL_}/device (API approval page)</h3><p>Only approve a code you started yourself.</p>`+pending.map(c=>`<button class=primary onclick="approve('${c}')">Log in & approve ${c}</button> `).join('');
+  document.getElementById('step').innerHTML = mode()==='dialog'
+   ? 'Try: Reload → type any URL → SUBMIT → HELP link now carries the code → approve → SUBMIT again → charts load. Then "Wait 61 min" + "Refresh data" to see silent rotation; "Attacker replays old token" after waiting 11 min to see theft detection.'
+   : 'Try: Reload → URL → SUBMIT → charts fail; "See details" shows a non-clickable link (two codes!) → approve → Reload / Refresh data: the error stays cached (E-47).';
+}
+function openHelp(){ if(S.props.device) log('viewer','clicked HELP → approval page for '+S.props.device); else log('viewer','HELP → generic help page (no code yet)'); }
+document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=reset);
+reset();
+</script>
