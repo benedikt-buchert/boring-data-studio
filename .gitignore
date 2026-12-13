@@ -7,3 +7,4 @@ prototype/api/ALLOWED_DOMAIN
 prototype/api/ID_TOKEN_AUDIENCE
 prototype/api/REQUIRE_ID_TOKEN
 .claude/worktrees/
+prototype/api/a9_log.jsonl
