@@ -8,7 +8,8 @@ var props = PropertiesService.getUserProperties();
 function getAuthType() {
   // Spike: HELP link in the credentials dialog carries the pending device code (getAuthType runs on every load).
   var dev = JSON.parse(props.getProperty('bsl.device') || 'null');
-  var help = dev ? dev.verification_uri_complete : 'https://example.com';
+  // Before SUBMIT: setup guide (real: gallery landing page, AD-199). After SUBMIT: our sign-in page with the code.
+  var help = dev ? dev.verification_uri_complete : SPIKE_GUIDE;
   console.log('getAuthType help=' + help);
   return cc.newAuthTypeResponse().setAuthType(cc.AuthType.PATH_KEY).setHelpUrl(help).build();
 }
@@ -25,8 +26,13 @@ function setCredentials(request) {
 
 // Q3/Q8 variant: AUTH_NEEDS_TOKEN = true makes a missing token look like invalid credentials.
 var AUTH_NEEDS_TOKEN = true;
-var SPIKE_HOST = '629b9047640acdfc';  // spike only: a stale tunnel URL counts as no credentials
-function isAuthValid() { return (props.getProperty('bsl.path') || '').indexOf(SPIKE_HOST) > 0 && (!AUTH_NEEDS_TOKEN || !!props.getProperty('bsl.token')); }
+var SPIKE_HOST = 'HOST'; var SPIKE_GUIDE = 'GUIDE';  // spike only: a stale tunnel URL counts as no credentials
+function isAuthValid() {
+  if ((props.getProperty('bsl.path') || '').indexOf(SPIKE_HOST) < 0) return false;
+  if (props.getProperty('bsl.token')) return true;
+  if (props.getProperty('bsl.device')) { try { a9Token(true); } catch (e) {} }  // approved meanwhile? then a reload is enough
+  return !!props.getProperty('bsl.token');
+}
 
 function resetAuth() {
   var tok = props.getProperty('bsl.token');
@@ -35,7 +41,7 @@ function resetAuth() {
 }
 
 // Device flow (RFC 8628): no token -> exchange a pending code, else start a new one; the link goes into the error text.
-function a9Token() {
+function a9Token(exchangeOnly) {
   var tok = props.getProperty('bsl.token'); if (tok) return tok;
   var base = props.getProperty('bsl.path'), dev = JSON.parse(props.getProperty('bsl.device') || 'null');
   if (dev) {
@@ -43,8 +49,9 @@ function a9Token() {
     if (r.getResponseCode() === 200) { tok = JSON.parse(r.getContentText()).access_token; props.setProperty('bsl.token', tok); props.deleteProperty('bsl.device'); return tok; }
     if (JSON.parse(r.getContentText()).error !== 'authorization_pending') dev = null;
   }
+  if (exchangeOnly) return null;
   if (!dev) {
-    dev = JSON.parse(UrlFetchApp.fetch(base + '/v1/device', {method: 'post', muteHttpExceptions: true}).getContentText());
+    dev = JSON.parse(UrlFetchApp.fetch(base + '/v1/device', {method: 'post', headers: {'Authorization': 'Bearer ' + ScriptApp.getIdentityToken()}, muteHttpExceptions: true}).getContentText());
     props.setProperty('bsl.device', JSON.stringify(dev));
   }
   cc.newUserError().setText('Sign in to the BSL API: open ' + dev.verification_uri_complete + ' and approve code ' + dev.user_code + '. Then reload this report.').throwException();

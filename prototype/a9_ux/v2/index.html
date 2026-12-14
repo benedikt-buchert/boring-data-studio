@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>A-9 sign-in v2 (#28)</title>
+<!-- PROTOTYPE: real Data Studio + stub API pages, 2026-12-14. Only the IdP login is simulated. -->
+<style>body{font:15px system-ui;max-width:1100px;margin:24px auto;padding:0 16px}img{width:100%;border:1px solid #ccc;border-radius:6px}h2{margin-top:36px}
+.c{background:#e8f0fe;border-left:4px solid #1a73e8;padding:8px 12px}.s{background:#e6f4ea;border-left:4px solid #188038;padding:8px 12px}.r{background:#fef7e0;border-left:4px solid #f9ab00;padding:8px 12px}</style>
+<h1>A-9 sign-in, v2: what a viewer sees</h1>
+<p><b>Steps:</b> open report → Authorise now → HELP shows the URL → paste URL, key "-" → SUBMIT → HELP → sign in → Allow → <b>reload</b> → data. Changes from v1: we explain the fields, HELP opens our own pages, and the second SUBMIT is gone.</p>
+<h2>1. The connector description inside Google's dialog</h2><img src="01_dialog_description.jpeg">
+<p class=c>The only free text Google shows in the dialog. It explains Path, Key and the next step. We cannot rename "Path", "Key" or "HELP".</p>
+<h2>2. HELP before SUBMIT: setup guide</h2><img src="02_help_guide.jpeg">
+<p class=c>Real version: the gallery landing page (AD-199), or a link from the report owner that names the company's API URL. The viewer copies the URL from here.</p>
+<h2>3. After SUBMIT the same form opens again; HELP now opens the sign-in page</h2><img src="../05_dialog_again_help_has_code.jpeg">
+<p class=r>Still the weakest point. Google gives no way to show a message here, so the description (step 1) has to tell the viewer about this step.</p>
+<h2>4. Sign-in page: what this is, and who asked</h2><img src="04_connect_page.jpeg">
+<p class=s>Security: it shows the Google account that started the request (read from Google's identity token, AD-205), the time, and a 10-minute limit, plus a warning. A phishing link would show the attacker's account.</p>
+<h2>5. Company login (simulated here; real: your IdP)</h2><img src="05_idp_simulated.jpeg">
+<h2>6. Consent: both accounts, what access means, how it ends</h2><img src="06_consent.jpeg">
+<p class=s>Security: the real API approves only if the company login matches the Google account (AD-205).</p>
+<h2>7. Done: go back and reload</h2><img src="07_connected.jpeg">
+<h2>8. Plain reload → data (no second SUBMIT)</h2><img src="08_reload_data.jpeg">
+<p class=s>Verified live: <code>isAuthValid</code> collected the approved code on reload, and the chart loaded at once.</p>
