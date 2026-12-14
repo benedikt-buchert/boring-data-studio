@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>A-9 real UI storyboard (#28)</title>
+<!-- PROTOTYPE: screenshots of the real Data Studio flow, 2026-12-14, spike connector a9_spike.gs + stub API -->
+<style>body{font:15px system-ui;max-width:1100px;margin:24px auto;padding:0 16px}img{width:100%;border:1px solid #ccc;border-radius:6px}
+h2{margin-top:40px}.v{background:#fce8e6;border-left:4px solid #d93025;padding:8px 12px}.ok{background:#e6f4ea;border-left:4px solid #188038;padding:8px 12px}</style>
+<h1>A-9 sign-in: what a viewer sees (proposed flow, E-48)</h1>
+<p>Viewer clicks: 1 open report → 2 "Authorise now" → 3 type URL + "-" → SUBMIT → 4 click HELP → 5 log in + approve → 6 back, type URL + "-" again → SUBMIT → data.</p>
+<h2>1. Report before sign-in</h2><img src="01_report_authorise_now.jpeg">
+<h2>2. Google's dialog (top part, not ours)</h2><img src="02_dialog_top.jpg">
+<h2>3. Credentials form: Path + Key</h2><img src="03_dialog_form_empty.jpeg"><p class=v>The key field must be non-empty (E-46). The viewer types "-". Our only text here is the HELP link and the connector description.</p>
+<img src="04_dialog_filled.jpeg">
+<h2>4. After first SUBMIT: the same dialog comes back</h2><img src="05_dialog_again_help_has_code.jpeg">
+<p class=v>It looks exactly like step 3: empty fields, no message. Only the HELP link changed (it now opens the approval page with the code). A viewer will not know they need to click HELP. This is the weak point.</p>
+<h2>5. Approval page (API, stub)</h2><img src="06_approval_page_stub.jpeg"><p>Real version: IdP login first, then this page with the code filled in. The serveo tunnel warning page that appeared before it is a dev artefact.</p>
+<img src="07_approved.jpeg">
+<h2>6. Second SUBMIT (URL typed again) → data</h2><img src="08_report_loaded.jpeg"><p class=ok>Works. Later visits: no dialog, tokens rotate silently (E-49).</p>
+<h2>Rejected alternative: device flow inside getData (E-47)</h2><img src="00_rejected_getdata_error.jpg">
+<p class=v>Error box behind "See details", link not clickable, and after approval the error stays cached.</p>
